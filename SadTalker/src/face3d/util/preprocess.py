@@ -10,7 +10,11 @@ from skimage import transform as trans
 import torch
 import warnings
 
-warnings.filterwarnings("ignore", category=np.VisibleDeprecationWarning)
+try:
+    _vdw = np.exceptions.VisibleDeprecationWarning  # NumPy >= 2.0
+except AttributeError:
+    _vdw = np.VisibleDeprecationWarning              # NumPy < 2.0
+warnings.filterwarnings("ignore", category=_vdw)
 warnings.filterwarnings("ignore", category=FutureWarning)
 
 

@@ -103,7 +103,7 @@ def make_animation(source_image, source_semantics, target_semantics,
                             generator, kp_detector, he_estimator, mapping, 
                             yaw_c_seq=None, pitch_c_seq=None, roll_c_seq=None,
                             use_exp=True, use_half=False):
-    with torch.no_grad():
+    with torch.inference_mode():
         predictions = []
 
         kp_canonical = kp_detector(source_image)

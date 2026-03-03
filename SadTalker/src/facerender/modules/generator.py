@@ -65,6 +65,8 @@ class OcclusionAwareGenerator(nn.Module):
             deformation = deformation.permute(0, 4, 1, 2, 3)
             deformation = F.interpolate(deformation, size=(d, h, w), mode='trilinear')
             deformation = deformation.permute(0, 2, 3, 4, 1)
+        if inp.is_mps:
+            return F.grid_sample(inp.cpu(), deformation.cpu()).to(inp.device)
         return F.grid_sample(inp, deformation)
 
     def forward(self, source_image, kp_driving, kp_source):
@@ -205,6 +207,8 @@ class OcclusionAwareSPADEGenerator(nn.Module):
             deformation = deformation.permute(0, 4, 1, 2, 3)
             deformation = F.interpolate(deformation, size=(d, h, w), mode='trilinear')
             deformation = deformation.permute(0, 2, 3, 4, 1)
+        if inp.is_mps:
+            return F.grid_sample(inp.cpu(), deformation.cpu()).to(inp.device)
         return F.grid_sample(inp, deformation)
 
     def forward(self, source_image, kp_driving, kp_source):

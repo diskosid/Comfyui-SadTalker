@@ -15,7 +15,7 @@ def kp2gaussian(kp, spatial_size, kp_variance):
     """
     mean = kp['value']
 
-    coordinate_grid = make_coordinate_grid(spatial_size, mean.type())
+    coordinate_grid = make_coordinate_grid(spatial_size, mean)
     number_of_leading_dimensions = len(mean.shape) - 1
     shape = (1,) * number_of_leading_dimensions + coordinate_grid.shape
     coordinate_grid = coordinate_grid.view(*shape)
@@ -32,13 +32,18 @@ def kp2gaussian(kp, spatial_size, kp_variance):
 
     return out
 
-def make_coordinate_grid_2d(spatial_size, type):
+def make_coordinate_grid_2d(spatial_size, ref):
     """
     Create a meshgrid [-1,1] x [-1,1] of given spatial_size.
+    ref can be a type string or a tensor (for device/dtype).
     """
     h, w = spatial_size
-    x = torch.arange(w).type(type)
-    y = torch.arange(h).type(type)
+    if isinstance(ref, torch.Tensor):
+        x = torch.arange(w, device=ref.device, dtype=ref.dtype)
+        y = torch.arange(h, device=ref.device, dtype=ref.dtype)
+    else:
+        x = torch.arange(w).type(ref)
+        y = torch.arange(h).type(ref)
 
     x = (2 * (x / (w - 1)) - 1)
     y = (2 * (y / (h - 1)) - 1)
@@ -51,11 +56,19 @@ def make_coordinate_grid_2d(spatial_size, type):
     return meshed
 
 
-def make_coordinate_grid(spatial_size, type):
+def make_coordinate_grid(spatial_size, ref):
+    """
+    ref can be a type string or a tensor (for device/dtype).
+    """
     d, h, w = spatial_size
-    x = torch.arange(w).type(type)
-    y = torch.arange(h).type(type)
-    z = torch.arange(d).type(type)
+    if isinstance(ref, torch.Tensor):
+        x = torch.arange(w, device=ref.device, dtype=ref.dtype)
+        y = torch.arange(h, device=ref.device, dtype=ref.dtype)
+        z = torch.arange(d, device=ref.device, dtype=ref.dtype)
+    else:
+        x = torch.arange(w).type(ref)
+        y = torch.arange(h).type(ref)
+        z = torch.arange(d).type(ref)
 
     x = (2 * (x / (w - 1)) - 1)
     y = (2 * (y / (h - 1)) - 1)

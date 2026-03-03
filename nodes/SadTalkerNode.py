@@ -1,4 +1,5 @@
 import logging
+import hashlib
 import os
 import shutil
 import torch  # type: ignore
@@ -64,6 +65,11 @@ class SadTalkerNode:
                     ["pose", "blink", "pose+blink", "all"],
                     {"default": "pose"},
                 ),
+                "expressionScale": (
+                    "FLOAT",
+                    {"default": 1.0, "min": 0.0, "max": 3.0, "step": 0.05,
+                     "display": "slider"},
+                ),
             },
             "optional": {
                 "refVideo": ("VIDEOSTRING",),
@@ -95,6 +101,7 @@ class SadTalkerNode:
         idleModeTime,
         useRefVideo,
         refInfo,
+        expressionScale=1.0,
         refVideo=None,
     ):
 
@@ -124,8 +131,10 @@ class SadTalkerNode:
         sample_rate = audio["sample_rate"]
         if waveform.ndim == 2:
             waveform = waveform.T
-        audio_path = os.path.join(input_dir, "input_audio.wav")
-        sf.write(audio_path, waveform, sample_rate)
+        audio_hash = hashlib.md5(waveform.tobytes()).hexdigest()[:12]
+        audio_path = os.path.join(self.input_dir, f"audio_{audio_hash}.wav")
+        if not os.path.exists(audio_path):
+            sf.write(audio_path, waveform, sample_rate)
 
         result = self.sad_talker.test(
             source_image=image_path,
@@ -136,7 +145,7 @@ class SadTalkerNode:
             batch_size=batchSizeInGeneration,
             size=int(faceModelResolution),
             pose_style=poseStyle,
-            exp_scale=1.0,
+            exp_scale=expressionScale,
             use_ref_video=useRefVideo,
             ref_video=refVideo,
             ref_info=refInfo,

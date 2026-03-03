@@ -1,4 +1,4 @@
-import torch, uuid  # type: ignore
+import torch, uuid, hashlib  # type: ignore
 import os, sys, shutil  # type: ignore
 
 from src.utils.preprocess import CropAndExtract
@@ -17,6 +17,14 @@ def mp3_to_wav(mp3_filename, wav_filename, frame_rate):
     mp3_file.set_frame_rate(frame_rate).export(wav_filename, format="wav")
 
 
+def _audio_hash(path: str) -> str:
+    """MD5 of the first 64 KB of an audio file — fast proxy for content identity."""
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        h.update(f.read(65536))
+    return h.hexdigest()
+
+
 class SadTalker:
 
     def __init__(
@@ -25,6 +33,8 @@ class SadTalker:
 
         if torch.cuda.is_available():
             device = "cuda"
+        elif torch.backends.mps.is_available():
+            device = "mps"
         else:
             device = "cpu"
 
@@ -34,6 +44,38 @@ class SadTalker:
 
         self.checkpoint_path = checkpoint_path
         self.config_path = config_path
+
+        # ── Cached model state ────────────────────────────────────────────────
+        self._renderer: str | None = None          # which renderer is loaded
+        self._last_size: int | None = None          # model size (256 / 512)
+        self._last_preprocess: str | None = None    # preprocess mode
+        self.audio_to_coeff = None
+        self.preprocess_model = None
+        self.animate_from_coeff = None
+        # ─────────────────────────────────────────────────────────────────────
+
+    def _load_models(self, size: int, preprocess: str, renderer: str):
+        """Load / reload models only when something meaningful has changed."""
+        paths_changed = (
+            self._last_size != size or self._last_preprocess != preprocess
+        )
+        renderer_changed = self._renderer != renderer
+
+        if paths_changed or self.audio_to_coeff is None:
+            self.sadtalker_paths = init_path(
+                self.checkpoint_path, self.config_path, size, False, preprocess
+            )
+            self.audio_to_coeff = Audio2Coeff(self.sadtalker_paths, self.device)
+            self.preprocess_model = CropAndExtract(self.sadtalker_paths, self.device)
+            self._last_size = size
+            self._last_preprocess = preprocess
+            renderer_changed = True  # force animate model reload too
+
+        if renderer_changed:
+            self.animate_from_coeff = AnimateFromCoeff(
+                self.sadtalker_paths, self.device
+            )
+            self._renderer = renderer
 
     def test(
         self,
@@ -53,15 +95,11 @@ class SadTalker:
         length_of_audio=0,
         use_blink=True,
         result_dir="./results/",
+        renderer="standard",
     ):
-
-        self.sadtalker_paths = init_path(
-            self.checkpoint_path, self.config_path, size, False, preprocess
-        )
-
-        self.audio_to_coeff = Audio2Coeff(self.sadtalker_paths, self.device)
-        self.preprocess_model = CropAndExtract(self.sadtalker_paths, self.device)
-        self.animate_from_coeff = AnimateFromCoeff(self.sadtalker_paths, self.device)
+        # ── Load / reuse cached models ────────────────────────────────────────
+        self._load_models(size, preprocess, renderer)
+        # ─────────────────────────────────────────────────────────────────────
 
         time_tag = str(uuid.uuid4())
 
@@ -77,12 +115,8 @@ class SadTalker:
         if use_idle_mode:
             audio_path = os.path.join(
                 input_dir, "idlemode_" + str(length_of_audio) + ".wav"
-            )  ## generate audio from this new audio_path
-            from pydub import AudioSegment  # type: ignore
-
-            one_sec_segment = AudioSegment.silent(
-                duration=1000 * length_of_audio
-            )  # duration in milliseconds
+            )
+            one_sec_segment = AudioSegment.silent(duration=1000 * length_of_audio)
             one_sec_segment.export(audio_path, format="wav")
         elif driven_audio is not None and os.path.isfile(driven_audio):
             audio_path = os.path.join(input_dir, os.path.basename(driven_audio))
@@ -178,6 +212,7 @@ class SadTalker:
             size=size,
             expression_scale=exp_scale,
         )
+
         return_path = self.animate_from_coeff.generate(
             data,
             save_dir,
@@ -187,15 +222,13 @@ class SadTalker:
             preprocess=preprocess,
             img_size=size,
         )
-        video_name = data["video_name"]
 
-        del self.preprocess_model
-        del self.audio_to_coeff
-        del self.animate_from_coeff
-
+        # ── Free GPU memory (but keep model weights resident for next run) ────
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
             torch.cuda.synchronize()
+        elif torch.backends.mps.is_available():
+            torch.mps.empty_cache()
 
         import gc
 
